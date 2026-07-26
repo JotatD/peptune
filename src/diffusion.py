@@ -660,6 +660,50 @@ class Diffusion(L.LightningModule):
         logits[batch_idx, seq_idx, tokens] = 0  # Set only the specific token positions to 0
         # return logits with SUBS parameterization
         return logits.to(self.device)
+
+    def single_noise_removal(self, token_array, t, dt, p_x0=None, attn_mask=None):
+        torch.cuda.empty_cache()
+        self.backbone.eval()
+        self.noise.eval()
+        
+        assert self.config.noise.type == 'loglinear'
+        sigma_t, _ = self.noise(t)
+        
+        if t.ndim > 1:
+            t = t.squeeze(-1)
+        assert t.ndim == 1
+        
+        change_prob_t = t[:, None, None]
+        change_prob_s = (t - dt)[:, None, None]
+        
+        assert change_prob_t.ndim == 3, change_prob_t.shape
+        
+        if attn_mask is None:
+            attn_mask = torch.ones_like(token_array).to(self.device)
+        
+        if p_x0 is None:
+            log_p = self.forward(token_array, attn_mask=attn_mask, sigma=sigma_t)
+            p_x0 = log_p.exp()
+        
+        assert change_prob_t.ndim == p_x0.ndim
+        
+        # changed for noise removal
+        p_x0 = p_x0.clone()
+        p_x0[:, :, self.mask_index] = 0.0 # prevent remaining a mask
+        p_x0 = p_x0 / p_x0.sum(dim=-1, keepdim=True).clamp_min(1e-12)  # renorm over non-MASK
+        q_xs = p_x0 * (change_prob_t - change_prob_s)   
+        
+        x_changed = sample_categorical(q_xs)
+        
+        copy_flag = (token_array != self.mask_index)
+        
+        int_copy_flag = copy_flag.to(token_array.dtype)
+        x_next = int_copy_flag * token_array + (1 - int_copy_flag) * x_changed
+
+        # returns:
+        # log_p (B, L, D) log probabilties of each token under the policy model
+        # x_next (B, L) next sequences
+        return log_p, x_next
     
     """SAMPLING"""
     @torch.no_grad()
