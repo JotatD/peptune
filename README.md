@@ -14,7 +14,14 @@ PepTune leverages **Monte-Carlo Tree Search (MCTS)** to guide a generative maske
 conda env create -f src/environment.yml
 
 conda activate peptune
+
+# Install this checkout as an editable Python package.
+pip install -e .
 ```
+
+With an editable install, `import peptune` works from any directory in the
+active environment, and changes made in this checkout are available without
+reinstalling the package.
 
 ## Model Pretrained Weights Download
 

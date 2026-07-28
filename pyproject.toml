@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "peptune"
+version = "0.1.0"
+description = "De novo generation of therapeutic peptides with multi-objective-guided discrete diffusion"
+readme = "README.md"
+requires-python = ">=3.10"
+license = { file = "LICENSE.md" }
+authors = [
+  { name = "Sophia Tang" },
+  { name = "Yinuo Zhang" },
+  { name = "Pranam Chatterjee" },
+]
+
+[tool.setuptools]
+include-package-data = true
+packages = [
+  "peptune",
+  "peptune.data",
+  "peptune.src",
+  "peptune.src.scoring",
+  "peptune.src.scoring.functions",
+  "peptune.src.scoring.tokenizer",
+  "peptune.src.tokenizer",
+  "peptune.src.utils",
+]
+
+[tool.setuptools.package-dir]
+peptune = "."
+"peptune.data" = "data"
+"peptune.src" = "src"
+"peptune.src.scoring" = "src/scoring"
+"peptune.src.scoring.functions" = "src/scoring/functions"
+"peptune.src.scoring.tokenizer" = "src/scoring/tokenizer"
+"peptune.src.tokenizer" = "src/tokenizer"
+"peptune.src.utils" = "src/utils"
+
+[tool.setuptools.package-data]
+"peptune.src" = ["config.yaml"]
+"peptune.src.scoring.functions" = ["classifiers/*.json", "classifiers/*.pt"]
+"peptune.src.scoring.tokenizer" = ["*.txt"]
+"peptune.src.tokenizer" = ["*.txt"]

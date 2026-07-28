@@ -1,75 +1,94 @@
-from tokenizer.my_tokenizers import SMILES_SPE_Tokenizer
-from transformers import AutoModelForMaskedLM
+from pathlib import Path
+
 import numpy as np
+from transformers import AutoModelForMaskedLM
+
 from scoring.functions.binding import BindingAffinity
-from scoring.functions.permeability import Permeability
-from scoring.functions.solubility import Solubility
 from scoring.functions.hemolysis import Hemolysis
 from scoring.functions.nonfouling import Nonfouling
+from scoring.functions.permeability import Permeability
+from scoring.functions.solubility import Solubility
+from tokenizer.my_tokenizers import SMILES_SPE_Tokenizer
 
-base_path = '/path/to/your/home'
 
 class ScoringFunctions:
-    def __init__(self, score_func_names=None, prot_seqs=None, device=None):
-        """
-        Class for generating score vectors given generated sequence
+    def __init__(self, score_func_names=None, prot_seqs=None, device=None, base_path=None):
+        self.score_func_names = list(score_func_names or [])
+        prot_seqs = list(prot_seqs or [])
+        base_path = Path(base_path or Path(__file__).resolve().parents[2])
 
-        Args:
-            score_func_names: list of scoring function names to be evaluated
-            score_weights: weights to scale scores (default: 1)
-            target_protein: sequence of target protein binder
-        """
-        emb_model = AutoModelForMaskedLM.from_pretrained('aaronfeller/PeptideCLM-23M-all').roformer.to(device).eval()
-        tokenizer = SMILES_SPE_Tokenizer(f'{base_path}/src/scoring/functions/tokenizer/new_vocab.txt',
-                                        f'{base_path}/src/scoring/functions/tokenizer/new_splits.txt')
-        prot_seqs = prot_seqs if prot_seqs is not None else []
-        
-        if score_func_names is None:
-            # just do unmasking based on validity of peptide bonds
-            self.score_func_names = []
-        else:
-            self.score_func_names = score_func_names
-                
-        # binding affinities
-        self.target_protein = prot_seqs
-        print(len(prot_seqs))
-        
-        if ('binding_affinity1' in score_func_names) and (len(prot_seqs) == 1):
-            binding_affinity1 = BindingAffinity(prot_seqs[0], tokenizer=tokenizer, base_path=base_path, device=device)
-            binding_affinity2 = None
-        elif ('binding_affinity1' in score_func_names) and ('binding_affinity2' in score_func_names) and (len(prot_seqs) == 2):
-            binding_affinity1 = BindingAffinity(prot_seqs[0], tokenizer=tokenizer, base_path=base_path, device=device)
-            binding_affinity2 = BindingAffinity(prot_seqs[1], tokenizer=tokenizer, base_path=base_path, device=device)
-        else:
-            print("here")
-            binding_affinity1 = None
-            binding_affinity2 = None
+        known_names = {
+            "binding_affinity1",
+            "binding_affinity2",
+            "permeability",
+            "nonfouling",
+            "solubility",
+            "hemolysis",
+        }
+        unknown_names = set(self.score_func_names) - known_names
+        if unknown_names:
+            raise ValueError(f"Unknown scoring functions: {sorted(unknown_names)}")
 
-        permeability = Permeability(tokenizer=tokenizer, base_path=base_path, device=device, emb_model=emb_model)
-        sol = Solubility(tokenizer=tokenizer, base_path=base_path, device=device, emb_model=emb_model)
-        nonfouling = Nonfouling(tokenizer=tokenizer, base_path=base_path, device=device, emb_model=emb_model)
-        hemo = Hemolysis(tokenizer=tokenizer, base_path=base_path, device=device, emb_model=emb_model)
+        tokenizer = SMILES_SPE_Tokenizer(
+            str(base_path / "src" / "scoring" / "tokenizer" / "new_vocab.txt"),
+            str(base_path / "src" / "scoring" / "tokenizer" / "new_splits.txt"),
+        )
+        embedding_model = None
+        if self.score_func_names:
+            embedding_model = AutoModelForMaskedLM.from_pretrained(
+                "aaronfeller/PeptideCLM-23M-all"
+            ).roformer.to(device).eval()
 
-        self.all_funcs = {'binding_affinity1': binding_affinity1,
-                          'binding_affinity2': binding_affinity2,
-                          'permeability': permeability,
-                          'nonfouling': nonfouling, 
-                          'solubility': sol, 
-                          'hemolysis': hemo
-                          } 
-        
+        binding_affinity1 = None
+        binding_affinity2 = None
+        if "binding_affinity2" in self.score_func_names:
+            if len(prot_seqs) != 2:
+                raise ValueError(
+                    "binding_affinity2 requires two target protein sequences"
+                )
+            binding_affinity1 = BindingAffinity(
+                prot_seqs[0], tokenizer, base_path, device, embedding_model
+            )
+            binding_affinity2 = BindingAffinity(
+                prot_seqs[1], tokenizer, base_path, device, embedding_model
+            )
+        elif "binding_affinity1" in self.score_func_names:
+            if len(prot_seqs) != 1:
+                raise ValueError(
+                    "binding_affinity1 requires one target protein sequence"
+                )
+            binding_affinity1 = BindingAffinity(
+                prot_seqs[0], tokenizer, base_path, device, embedding_model
+            )
+
+        def build(name, scorer):
+            if name not in self.score_func_names:
+                return None
+            return scorer(
+                tokenizer=tokenizer,
+                base_path=base_path,
+                device=device,
+                emb_model=embedding_model,
+            )
+
+        self.all_funcs = {
+            "binding_affinity1": binding_affinity1,
+            "binding_affinity2": binding_affinity2,
+            "permeability": build("permeability", Permeability),
+            "nonfouling": build("nonfouling", Nonfouling),
+            "solubility": build("solubility", Solubility),
+            "hemolysis": build("hemolysis", Hemolysis),
+        }
+
     def forward(self, input_seqs):
-        scores = []
-        
-        for i, score_func in enumerate(self.score_func_names): 
-            score = self.all_funcs[score_func](input_seqs = input_seqs)
-        
-            scores.append(score)
-            
-        # convert to numpy arrays with shape (num_sequences, num_functions)
-        scores = np.float32(scores).T
-        
-        return scores
-    
+        if not self.score_func_names:
+            return np.empty((len(input_seqs), 0), dtype=np.float32)
+
+        scores = [
+            self.all_funcs[name](input_seqs=input_seqs)
+            for name in self.score_func_names
+        ]
+        return np.asarray(scores, dtype=np.float32).T
+
     def __call__(self, input_seqs: list):
         return self.forward(input_seqs)

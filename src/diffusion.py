@@ -15,12 +15,11 @@ import torchmetrics
 from dataclasses import dataclass
 import gc
 import pickle
-import utils.utils as utils
-from tokenizer.my_tokenizers import SMILES_SPE_Tokenizer
-import noise_schedule
+from peptune.src.noise_schedule import get_noise, LogPolyNoise 
 from torch.optim.lr_scheduler import _LRScheduler
-import roformer as roformer 
-from utils.app import PeptideAnalyzer
+import peptune.src.roformer as roformer 
+from peptune.src.utils.app import PeptideAnalyzer
+from peptune.src.utils.utils import print_nans
 
 @dataclass
 class Loss:
@@ -81,9 +80,9 @@ class Diffusion(L.LightningModule):
         self.neg_infinity = -1000000.0
         self.T = config.T
         # noise schedule for non-peptide bond tokens (default to log-linear)
-        self.noise = noise_schedule.get_noise(config)
+        self.noise = get_noise(config)
         # noise schedule for peptide bonds (log-polynomial)
-        self.bond_noise = noise_schedule.LogPolyNoise()
+        self.bond_noise = LogPolyNoise()
         self.time_conditioning = self.config.time_conditioning
         self.fast_forward_epochs = None
         self.fast_forward_batches = None
@@ -383,8 +382,8 @@ class Diffusion(L.LightningModule):
         # debugging
         assert not torch.isnan(model_output).any()
         assert model_output.is_cuda
-        utils.print_nans(model_output, 'model_output')
-        
+        print_nans(model_output, 'model_output')
+    
         # compute invalid loss
         invalid_loss = self.compute_invalid_loss(logits=model_output).to(self.device) # (B, L)
         #print(invalid_loss)
@@ -723,13 +722,15 @@ class Diffusion(L.LightningModule):
             x = self.sample_prior(batch_size_per_gpu, self.config.model.length).to(self.device)
             attn_mask = torch.ones_like(x).to(self.device)
         
-        
+        print(attn_mask)
+        print(x)
         timesteps = torch.linspace(1, eps, num_steps+1, device=self.device)
         dt = (1 - eps) / num_steps
         p_x0_cache = None
         generation_history = [] # used to track which tokens are unmasked
         
         for i in range(num_steps):
+            print(i)
             t = timesteps[i] * torch.ones(x.shape[0], 1, device = self.device)
             if self.sampler == 'ddpm':
                 x = self.single_reverse_step(x, t, dt).to(self.device)
