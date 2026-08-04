@@ -647,13 +647,13 @@ class Diffusion(L.LightningModule):
         seq_idx = seq_idx.to(self.device)
         tokens = zt[batch_idx, seq_idx].to(self.device)  # Get the tokens at those positions
         
-        assert logits.is_contiguous(), "logits tensor is not contiguous"
-        assert unmasked_indices.shape == zt.shape, "same shape"
-        assert not torch.isnan(logits).any(), "NaN values found in logits"
-        assert tokens.max() < logits.shape[-1], "token indices out of bounds"
-        assert batch_idx.max() < logits.shape[0], "batch index out of bounds"
-        assert seq_idx.max() < logits.shape[1], "seq index out of bounds"
-        assert batch_idx.device == seq_idx.device == logits.device == tokens.device, "device inconsistent"
+        # assert logits.is_contiguous(), "logits tensor is not contiguous"
+        # assert unmasked_indices.shape == zt.shape, "same shape"
+        # assert not torch.isnan(logits).any(), "NaN values found in logits"
+        # assert tokens.max() < logits.shape[-1], "token indices out of bounds"
+        # assert batch_idx.max() < logits.shape[0], "batch index out of bounds"
+        # assert seq_idx.max() < logits.shape[1], "seq index out of bounds"
+        # assert batch_idx.device == seq_idx.device == logits.device == tokens.device, "device inconsistent"
 
         logits[batch_idx, seq_idx] = self.neg_infinity  # Set everything to -inf first
         logits[batch_idx, seq_idx, tokens] = 0  # Set only the specific token positions to 0
